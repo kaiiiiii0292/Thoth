@@ -1,0 +1,16 @@
+{
+  "name": "Thoth — Offline Vision AI",
+  "short_name": "Thoth",
+  "description": "Thoth answers questions about images with a vision model running locally in your browser.",
+  "icons": [
+    {
+      "src": "./thoth-logo.png",
+      "type": "image/png"
+    }
+  ],
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#101113",
+  "theme_color": "#101113"
+}

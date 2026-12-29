@@ -1,0 +1,537 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#101113">
+    <meta name="description" content="Thoth answers questions about images with a vision model running locally in your browser.">
+    <link rel="manifest" href="./manifest.json">
+    <title>Thoth — Offline Vision AI</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #101113;
+        color: #f3f4f6;
+        font-synthesis: none;
+        text-rendering: optimizeLegibility;
+        --muted: #9a9da7;
+        --line: #292b31;
+        --surface: #17191d;
+        --accent: #a4f07a;
+      }
+
+      * { box-sizing: border-box; }
+
+      body {
+        min-width: 320px;
+        min-height: 100vh;
+        margin: 0;
+        background: radial-gradient(ellipse at 50% -18%, #202522 0, transparent 48%), #101113;
+      }
+
+      button, input { font: inherit; }
+      button { cursor: pointer; }
+
+      .shell {
+        width: min(100% - 40px, 920px);
+        margin: 0 auto;
+        padding: 38px 0 56px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        margin-bottom: 62px;
+      }
+
+      .brand { display: flex; align-items: center; gap: 12px; }
+      .brand-logo {
+        display: block;
+        width: 38px;
+        height: 38px;
+        border: 1px solid #fff;
+        border-radius: 50%;
+        background: #fff;
+        object-fit: cover;
+      }
+      .brand-name { font-size: 14px; font-weight: 650; letter-spacing: -.02em; }
+      .brand-subtitle { margin-top: 3px; color: var(--muted); font-size: 11px; }
+
+      .privacy {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: #b7c8ae;
+        font-size: 12px;
+      }
+      .privacy-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+
+      .intro { margin-bottom: 30px; text-align: center; }
+      .eyebrow {
+        margin: 0 0 13px;
+        color: var(--accent);
+        font-size: 11px;
+        font-weight: 700;
+        letter-spacing: .14em;
+        text-transform: uppercase;
+      }
+      h1 { margin: 0; font-size: clamp(32px, 6vw, 48px); font-weight: 620; letter-spacing: -.055em; }
+      .intro p { margin: 12px 0 0; color: var(--muted); font-size: 14px; line-height: 1.65; }
+
+      .model-card {
+        margin: 0 auto 22px;
+        padding: 17px 19px;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: rgba(23, 25, 29, .8);
+      }
+      .model-top, .model-bottom { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+      .model-label { font-size: 12px; font-weight: 620; }
+      .model-info { margin-top: 5px; color: var(--muted); font-size: 11px; }
+      .status { color: #c0c2c8; font-size: 11px; text-align: right; }
+      .status.ready { color: var(--accent); }
+      .status.error { color: #ff9a91; }
+      .progress-track { height: 4px; margin: 14px 0 10px; overflow: hidden; border-radius: 99px; background: #303238; }
+      .progress-fill { width: 0; height: 100%; border-radius: inherit; background: var(--accent); transition: width .2s ease; }
+      .model-bottom { color: var(--muted); font-size: 10px; }
+      #fileStatus { overflow: hidden; max-width: 65%; text-overflow: ellipsis; white-space: nowrap; }
+
+      .workspace {
+        display: grid;
+        grid-template-columns: minmax(0, .92fr) minmax(0, 1.08fr);
+        gap: 15px;
+      }
+      .panel {
+        min-width: 0;
+        padding: 17px;
+        border: 1px solid var(--line);
+        border-radius: 15px;
+        background: var(--surface);
+      }
+      .panel-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 13px; }
+      .panel-title { font-size: 12px; font-weight: 650; }
+      .panel-hint { color: var(--muted); font-size: 10px; }
+      .dropzone {
+        position: relative;
+        display: grid;
+        min-height: 272px;
+        overflow: hidden;
+        place-items: center;
+        border: 1px dashed #3b3d45;
+        border-radius: 10px;
+        background: #121316;
+        transition: border-color .16s, background .16s;
+      }
+      .dropzone.drag-over { border-color: var(--accent); background: #1a2018; }
+      .dropzone.has-image { border-style: solid; }
+      .drop-prompt { padding: 24px; color: var(--muted); text-align: center; }
+      .upload-icon {
+        display: grid;
+        width: 42px;
+        height: 42px;
+        margin: 0 auto 12px;
+        place-items: center;
+        border: 1px solid #33353b;
+        border-radius: 12px;
+        color: #c5c7ce;
+        background: #1c1e23;
+      }
+      .upload-icon svg { width: 19px; height: 19px; }
+      .drop-copy { margin-bottom: 6px; color: #e4e5e9; font-size: 12px; }
+      .drop-subcopy { font-size: 10px; }
+      .browse-button {
+        display: inline-flex;
+        margin-top: 14px;
+        padding: 8px 12px;
+        border: 1px solid #41434b;
+        border-radius: 8px;
+        color: #e8e9ec;
+        background: #202227;
+        font-size: 11px;
+      }
+      .browse-button:hover { border-color: #676a74; background: #282a30; }
+      #imagePreview { display: none; width: 100%; height: 100%; max-height: 390px; object-fit: contain; }
+      #imagePreview.visible { display: block; }
+      #imageInput { display: none; }
+
+      .prompt-label { display: block; margin: 15px 0 7px; color: #c6c8cf; font-size: 11px; font-weight: 600; }
+      .prompt-input {
+        width: 100%;
+        min-height: 82px;
+        resize: vertical;
+        padding: 11px 12px;
+        border: 1px solid #303239;
+        border-radius: 9px;
+        outline: none;
+        color: #f0f1f3;
+        background: #121316;
+        font-size: 12px;
+        line-height: 1.5;
+      }
+      .prompt-input:focus { border-color: #657b58; }
+      .controls { display: flex; align-items: center; gap: 9px; margin-top: 12px; }
+      .ask-button {
+        display: inline-flex;
+        min-height: 38px;
+        flex: 1;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        border: 0;
+        border-radius: 9px;
+        color: #172012;
+        background: var(--accent);
+        font-size: 12px;
+        font-weight: 720;
+        transition: opacity .16s, transform .16s;
+      }
+      .ask-button:hover:not(:disabled) { transform: translateY(-1px); background: #b3fb8b; }
+      .ask-button:disabled { cursor: not-allowed; opacity: .46; }
+      .ask-button svg { width: 15px; height: 15px; }
+      .clear-button {
+        min-height: 38px;
+        padding: 0 12px;
+        border: 1px solid #34363d;
+        border-radius: 9px;
+        color: #c5c7cd;
+        background: transparent;
+        font-size: 11px;
+      }
+      .clear-button:hover:not(:disabled) { background: #22242a; }
+      .clear-button:disabled { cursor: not-allowed; opacity: .45; }
+
+      .output-panel { display: flex; min-height: 100%; flex-direction: column; }
+      .output-content {
+        flex: 1;
+        min-height: 340px;
+        padding: 13px;
+        border: 1px solid #2c2e34;
+        border-radius: 10px;
+        color: #e0e1e6;
+        background: #121316;
+        font-size: 13px;
+        line-height: 1.75;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+      }
+      .output-placeholder { color: #777a84; }
+      .output-footer { display: flex; justify-content: space-between; gap: 10px; margin-top: 12px; color: var(--muted); font-size: 10px; }
+      .error-message { color: #ff9a91; }
+      footer { margin-top: 22px; color: #777a83; font-size: 10px; line-height: 1.6; text-align: center; }
+
+      @media (max-width: 680px) {
+        .shell { width: min(100% - 28px, 500px); padding-top: 22px; }
+        header { margin-bottom: 42px; }
+        .workspace { grid-template-columns: 1fr; }
+        .dropzone { min-height: 225px; }
+        .output-content { min-height: 200px; }
+      }
+      @media (max-width: 420px) {
+        .brand-subtitle { display: none; }
+        .model-card { padding: 14px; }
+        .model-top { align-items: flex-start; }
+        .status { max-width: 45%; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div class="brand">
+          <img class="brand-logo" src="./thoth-logo.png" alt="">
+          <div>
+            <div class="brand-name">Thoth</div>
+            <div class="brand-subtitle">Private, on-device vision</div>
+          </div>
+        </div>
+        <div class="privacy"><span class="privacy-dot" aria-hidden="true"></span>Runs on your device</div>
+      </header>
+
+      <section class="intro" aria-labelledby="pageTitle">
+        <p class="eyebrow">Your images stay yours</p>
+        <h1 id="pageTitle">See more in every image.</h1>
+        <p>Ask a question, get an answer. After the first download, the model runs right here in your browser.</p>
+      </section>
+
+      <section class="model-card" aria-label="Model status">
+        <div class="model-top">
+          <div>
+            <div class="model-label">SmolVLM · 256M</div>
+            <div class="model-info">Quantized vision model · downloaded once, used offline</div>
+          </div>
+          <div id="modelStatus" class="status" role="status" aria-live="polite">Waiting to load model…</div>
+        </div>
+        <div class="progress-track" role="progressbar" aria-label="Model download progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+        <div class="model-bottom">
+          <span id="fileStatus">Preparing model files</span>
+          <span id="progressLabel">0%</span>
+        </div>
+      </section>
+
+      <section class="workspace" aria-label="Image question workspace">
+        <section class="panel">
+          <div class="panel-heading">
+            <span class="panel-title">Your image</span>
+            <span class="panel-hint">PNG, JPG, WEBP</span>
+          </div>
+          <div id="dropzone" class="dropzone">
+            <div id="dropPrompt" class="drop-prompt">
+              <div class="upload-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4m0 0L7.5 8.5M12 4l4.5 4.5"/><path d="M5 14v4a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-4"/></svg>
+              </div>
+              <div class="drop-copy">Drop an image here</div>
+              <div class="drop-subcopy">or choose one from your device</div>
+              <button id="browseButton" class="browse-button" type="button">Browse images</button>
+            </div>
+            <img id="imagePreview" alt="Selected image preview">
+          </div>
+          <input id="imageInput" type="file" accept="image/*">
+          <label class="prompt-label" for="promptInput">What would you like to know?</label>
+          <textarea id="promptInput" class="prompt-input" spellcheck="true">Describe this image in detail.</textarea>
+          <div class="controls">
+            <button id="askButton" class="ask-button" type="button" disabled>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 14-7-5 14-3-6z"/><path d="m11 13 4-4"/></svg>
+              <span>Ask AI</span>
+            </button>
+            <button id="clearButton" class="clear-button" type="button" disabled>Reset / Clear</button>
+          </div>
+        </section>
+
+        <section class="panel output-panel" aria-label="AI response">
+          <div class="panel-heading">
+            <span class="panel-title">Answer</span>
+            <span id="generationStatus" class="panel-hint">Ready when you are</span>
+          </div>
+          <div id="output" class="output-content" aria-live="polite" aria-atomic="false"><span class="output-placeholder">Your answer will appear here, one thought at a time.</span></div>
+          <div class="output-footer">
+            <span>Generated locally in your browser</span>
+            <span id="backendLabel">Private by design</span>
+          </div>
+        </section>
+      </section>
+      <footer>No image or prompt is uploaded. Model files are stored in your browser for future offline use.</footer>
+    </main>
+
+    <script type="module">
+      import {
+        AutoModelForVision2Seq,
+        AutoProcessor,
+        RawImage,
+        TextStreamer
+      } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
+
+      const MODEL_ID = "HuggingFaceTB/SmolVLM-256M-Instruct";
+      const preferredDevice = "gpu" in navigator ? "webgpu" : "wasm";
+
+      const modelStatus = document.querySelector("#modelStatus");
+      const progressFill = document.querySelector("#progressFill");
+      const progressTrack = document.querySelector(".progress-track");
+      const progressLabel = document.querySelector("#progressLabel");
+      const fileStatus = document.querySelector("#fileStatus");
+      const dropzone = document.querySelector("#dropzone");
+      const dropPrompt = document.querySelector("#dropPrompt");
+      const imageInput = document.querySelector("#imageInput");
+      const imagePreview = document.querySelector("#imagePreview");
+      const promptInput = document.querySelector("#promptInput");
+      const askButton = document.querySelector("#askButton");
+      const clearButton = document.querySelector("#clearButton");
+      const output = document.querySelector("#output");
+      const generationStatus = document.querySelector("#generationStatus");
+      const backendLabel = document.querySelector("#backendLabel");
+
+      let processor;
+      let model;
+      let activeDevice = preferredDevice;
+      let imageFile;
+      let imageUrl;
+      let isGenerating = false;
+      const fileProgress = new Map();
+
+      function setModelStatus(message, kind = "") {
+        modelStatus.textContent = message;
+        modelStatus.className = `status${kind ? ` ${kind}` : ""}`;
+      }
+
+      function updateProgress(progress) {
+        if (!progress || typeof progress !== "object") return;
+        const file = progress.file || progress.name || "Model files";
+        const status = progress.status || "download";
+        const previous = fileProgress.get(file) || {};
+        let percent = previous.percent || 0;
+
+        if (status === "done") percent = 100;
+        else if (Number.isFinite(progress.progress)) percent = Math.max(0, Math.min(100, progress.progress));
+        else if (Number.isFinite(progress.loaded) && Number.isFinite(progress.total) && progress.total > 0) {
+          percent = Math.max(0, Math.min(100, progress.loaded / progress.total * 100));
+        }
+
+        fileProgress.set(file, { percent, status });
+        const items = [...fileProgress.values()];
+        const overall = items.length ? Math.round(items.reduce((sum, item) => sum + item.percent, 0) / items.length) : 0;
+        progressFill.style.width = `${overall}%`;
+        progressLabel.textContent = `${overall}%`;
+        progressTrack.setAttribute("aria-valuenow", String(overall));
+        const filename = file.split(/[\\/]/).pop();
+        fileStatus.textContent = status === "done" ? `Cached ${filename}` : `Downloading ${filename}`;
+        if (status === "download" || status === "progress") setModelStatus("Downloading model files…");
+      }
+
+      async function loadModel(device) {
+        const options = {
+          dtype: {
+            embed_tokens: "fp16",
+            vision_encoder: "q4",
+            decoder_model_merged: "q4"
+          },
+          device,
+          progress_callback: updateProgress
+        };
+        const loadedProcessor = await AutoProcessor.from_pretrained(MODEL_ID, { progress_callback: updateProgress });
+        const loadedModel = await AutoModelForVision2Seq.from_pretrained(MODEL_ID, options);
+        return { processor: loadedProcessor, model: loadedModel };
+      }
+
+      async function initializeModel() {
+        setModelStatus("Loading model…");
+        backendLabel.textContent = `Starting ${preferredDevice === "webgpu" ? "WebGPU" : "WASM"}`;
+        try {
+          ({ processor, model } = await loadModel(preferredDevice));
+        } catch (error) {
+          if (preferredDevice !== "webgpu") throw error;
+          console.warn("WebGPU model initialization failed; retrying with WASM.", error);
+          fileProgress.clear();
+          progressFill.style.width = "0%";
+          progressLabel.textContent = "0%";
+          progressTrack.setAttribute("aria-valuenow", "0");
+          setModelStatus("WebGPU unavailable; switching to WASM");
+          activeDevice = "wasm";
+          ({ processor, model } = await loadModel("wasm"));
+        }
+
+        backendLabel.textContent = activeDevice === "webgpu" ? "WebGPU · on device" : "WASM · on device";
+        progressFill.style.width = "100%";
+        progressLabel.textContent = "Ready";
+        progressTrack.setAttribute("aria-valuenow", "100");
+        fileStatus.textContent = "Model files are cached in this browser";
+        setModelStatus(`Ready offline (${activeDevice === "webgpu" ? "WebGPU" : "WASM"})`, "ready");
+        updateButtons();
+      }
+
+      function updateButtons() {
+        askButton.disabled = !model || !imageFile || isGenerating;
+        clearButton.disabled = isGenerating || (!imageFile && Boolean(output.querySelector(".output-placeholder")));
+      }
+
+      function setImage(file) {
+        if (!file || !file.type.startsWith("image/")) {
+          generationStatus.textContent = "Choose a valid image file";
+          return;
+        }
+        if (imageUrl) URL.revokeObjectURL(imageUrl);
+        imageFile = file;
+        imageUrl = URL.createObjectURL(file);
+        imagePreview.src = imageUrl;
+        imagePreview.classList.add("visible");
+        dropPrompt.hidden = true;
+        dropzone.classList.add("has-image");
+        generationStatus.textContent = "Image ready";
+        updateButtons();
+      }
+
+      function clearWorkspace() {
+        if (imageUrl) URL.revokeObjectURL(imageUrl);
+        imageUrl = undefined;
+        imageFile = undefined;
+        imageInput.value = "";
+        imagePreview.removeAttribute("src");
+        imagePreview.classList.remove("visible");
+        dropPrompt.hidden = false;
+        dropzone.classList.remove("has-image");
+        output.innerHTML = '<span class="output-placeholder">Your answer will appear here, one thought at a time.</span>';
+        generationStatus.textContent = "Ready when you are";
+        generationStatus.classList.remove("error-message");
+        updateButtons();
+      }
+
+      async function ask() {
+        if (!model || !processor || !imageFile || isGenerating) return;
+        const prompt = promptInput.value.trim();
+        if (!prompt) {
+          generationStatus.textContent = "Enter a question first";
+          promptInput.focus();
+          return;
+        }
+
+        isGenerating = true;
+        updateButtons();
+        generationStatus.textContent = "Thinking…";
+        generationStatus.classList.remove("error-message");
+        output.textContent = "";
+        try {
+          const image = await RawImage.fromURL(imageUrl);
+          const inputs = await processor(image, prompt);
+          const streamer = new TextStreamer(processor.tokenizer, {
+            skip_prompt: true,
+            callback_function: (text) => {
+              output.textContent += text;
+            }
+          });
+          await model.generate({ ...inputs, max_new_tokens: 256, streamer });
+          generationStatus.textContent = "Answer complete";
+        } catch (error) {
+          console.error("Image generation failed.", error);
+          output.textContent = "Sorry, the answer could not be generated. Try a different image or prompt.";
+          generationStatus.textContent = error instanceof Error ? error.message : "Generation failed";
+          generationStatus.classList.add("error-message");
+        } finally {
+          isGenerating = false;
+          updateButtons();
+        }
+      }
+
+      document.querySelector("#browseButton").addEventListener("click", () => imageInput.click());
+      imageInput.addEventListener("change", (event) => setImage(event.target.files[0]));
+      askButton.addEventListener("click", ask);
+      clearButton.addEventListener("click", clearWorkspace);
+      dropzone.addEventListener("click", (event) => {
+        if (!imageFile && event.target === dropzone) imageInput.click();
+      });
+      dropzone.addEventListener("dragover", (event) => {
+        event.preventDefault();
+        dropzone.classList.add("drag-over");
+      });
+      dropzone.addEventListener("dragleave", (event) => {
+        if (!dropzone.contains(event.relatedTarget)) dropzone.classList.remove("drag-over");
+      });
+      dropzone.addEventListener("drop", (event) => {
+        event.preventDefault();
+        dropzone.classList.remove("drag-over");
+        setImage(event.dataTransfer.files[0]);
+      });
+
+      if ("serviceWorker" in navigator && location.protocol !== "file:") {
+        window.addEventListener("load", () => {
+          navigator.serviceWorker.register("./sw.js").catch((error) => {
+            console.warn("The app shell could not be cached for offline use.", error);
+          });
+        });
+      }
+
+      updateButtons();
+      initializeModel().catch((error) => {
+        console.error("Model initialization failed.", error);
+        setModelStatus("Model could not be loaded", "error");
+        fileStatus.textContent = error instanceof Error ? error.message : "Check your connection and reload";
+        generationStatus.textContent = "Model unavailable";
+        generationStatus.classList.add("error-message");
+        progressFill.style.width = "0%";
+        progressLabel.textContent = "0%";
+      });
+    </script>
+  </body>
+</html>
