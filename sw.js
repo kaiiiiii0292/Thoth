@@ -1,4 +1,4 @@
-const CACHE_NAME = "offline-vision-shell-v2";
+const CACHE_NAME = "offline-vision-shell-v4";
 const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 const APP_SHELL = ["./", "./index.html", "./manifest.json", "./thoth-logo.png"];
 
@@ -37,13 +37,24 @@ self.addEventListener("fetch", (event) => {
 
   event.respondWith((async () => {
     const cache = await caches.open(CACHE_NAME);
+
+    if (isAppShellRequest) {
+      try {
+        const response = await fetch(event.request);
+        if (response.ok) await cache.put(event.request, response.clone());
+        return response;
+      } catch (error) {
+        const cachedResponse = await cache.match(event.request);
+        if (cachedResponse) return cachedResponse;
+        throw error;
+      }
+    }
+
     const cachedResponse = await cache.match(event.request);
     if (cachedResponse) return cachedResponse;
 
     const response = await fetch(event.request);
-    if (response.ok && (isAppShellRequest || isTransformersEntry)) {
-      await cache.put(event.request, response.clone());
-    }
+    if (response.ok) await cache.put(event.request, response.clone());
     return response;
   })());
 });

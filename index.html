@@ -474,12 +474,15 @@
         output.textContent = "";
         try {
           const image = await RawImage.fromURL(imageUrl);
+          const instructedPrompt =
+            `Use only the image as evidence. Answer the user's request clearly and briefly. ` +
+            `Do not repeat the request or invent text that is not visible. Request: ${prompt}`;
           const conversation = [
             {
               role: "user",
               content: [
                 { type: "image" },
-                { type: "text", text: prompt }
+                { type: "text", text: instructedPrompt }
               ]
             }
           ];
@@ -487,7 +490,7 @@
             add_generation_prompt: true
           });
           const inputs = await processor(text, image, {
-            do_image_splitting: false
+            do_image_splitting: true
           });
           const streamer = new TextStreamer(processor.tokenizer, {
             skip_prompt: true,
@@ -495,7 +498,25 @@
               output.textContent += text;
             }
           });
-          await model.generate({ ...inputs, max_new_tokens: 256, streamer });
+          await model.generate({
+            ...inputs,
+            max_new_tokens: 512,
+            repetition_penalty: 1.15,
+            no_repeat_ngram_size: 3,
+            streamer
+          });
+
+          const generated = output.textContent.trim();
+          if (!generated) {
+            output.textContent = "The model did not produce an answer. Try a shorter or more specific question.";
+          } else if (
+            generated.toLowerCase() === prompt.toLowerCase() ||
+            generated.toLowerCase() === instructedPrompt.toLowerCase()
+          ) {
+            output.textContent =
+              "The model repeated the prompt instead of answering it. " +
+              "Ask a direct question such as “What text is in this image?” or “Describe the items in this image.”";
+          }
           generationStatus.textContent = "Answer complete";
         } catch (error) {
           console.error("Image generation failed.", error);
