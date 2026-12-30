@@ -1,4 +1,4 @@
-const CACHE_NAME = "offline-vision-shell-v1";
+const CACHE_NAME = "offline-vision-shell-v2";
 const TRANSFORMERS_URL = "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 const APP_SHELL = ["./", "./index.html", "./manifest.json", "./thoth-logo.png"];
 

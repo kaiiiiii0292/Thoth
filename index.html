@@ -474,7 +474,21 @@
         output.textContent = "";
         try {
           const image = await RawImage.fromURL(imageUrl);
-          const inputs = await processor(image, prompt);
+          const conversation = [
+            {
+              role: "user",
+              content: [
+                { type: "image" },
+                { type: "text", text: prompt }
+              ]
+            }
+          ];
+          const text = processor.apply_chat_template(conversation, {
+            add_generation_prompt: true
+          });
+          const inputs = await processor(text, image, {
+            do_image_splitting: false
+          });
           const streamer = new TextStreamer(processor.tokenizer, {
             skip_prompt: true,
             callback_function: (text) => {
@@ -485,7 +499,8 @@
           generationStatus.textContent = "Answer complete";
         } catch (error) {
           console.error("Image generation failed.", error);
-          output.textContent = "Sorry, the answer could not be generated. Try a different image or prompt.";
+          const detail = error instanceof Error ? error.message : String(error);
+          output.textContent = `Image generation failed: ${detail}`;
           generationStatus.textContent = error instanceof Error ? error.message : "Generation failed";
           generationStatus.classList.add("error-message");
         } finally {
