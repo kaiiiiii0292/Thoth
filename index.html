@@ -172,6 +172,8 @@
         line-height: 1.5;
       }
       .prompt-input:focus { border-color: #657b58; }
+      #modeSelect { font: inherit; color: #f3f4f6; background: #202227; border: 1px solid #41434b; border-radius: 8px; padding: 5px 8px; }
+      .detail-toggle { display: flex; align-items: center; gap: 7px; margin-top: 10px; color: var(--muted); font-size: 11px; }
       .controls { display: flex; align-items: center; gap: 9px; margin-top: 12px; }
       .ask-button {
         display: inline-flex;
@@ -259,7 +261,12 @@
       <section class="model-card" aria-label="Model status">
         <div class="model-top">
           <div>
-            <div class="model-label">SmolVLM · 256M</div>
+            <div class="model-label">
+              <select id="modeSelect" aria-label="Model mode">
+                <option value="fast">Fast · SmolVLM 256M</option>
+                <option value="juice">Juice · SmolVLM 500M</option>
+              </select>
+            </div>
             <div class="model-info">Quantized vision model · downloaded once, used offline</div>
           </div>
           <div id="modelStatus" class="status" role="status" aria-live="polite">Waiting to load model…</div>
@@ -293,6 +300,7 @@
           <input id="imageInput" type="file" accept="image/*">
           <label class="prompt-label" for="promptInput">What would you like to know?</label>
           <textarea id="promptInput" class="prompt-input" spellcheck="true">Describe this image in detail.</textarea>
+          <label class="detail-toggle"><input id="detailInput" type="checkbox"> Read small text (much slower)</label>
           <div class="controls">
             <button id="askButton" class="ask-button" type="button" disabled>
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 14-7-5 14-3-6z"/><path d="m11 13 4-4"/></svg>
@@ -325,7 +333,10 @@
         TextStreamer
       } from "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.7.2";
 
-      const MODEL_ID = "HuggingFaceTB/SmolVLM-256M-Instruct";
+      // Juice mode uses the larger model. The choice is remembered and applied on reload.
+      let juice = false;
+      try { juice = localStorage.getItem("thothMode") === "juice"; } catch {}
+      const MODEL_ID = `HuggingFaceTB/SmolVLM-${juice ? "500M" : "256M"}-Instruct`;
       const preferredDevice = "gpu" in navigator ? "webgpu" : "wasm";
 
       const modelStatus = document.querySelector("#modelStatus");
@@ -469,10 +480,12 @@
 
         isGenerating = true;
         updateButtons();
-        generationStatus.textContent = "Thinking…";
+        generationStatus.textContent = "Thinking… this can take a while on phones";
         generationStatus.classList.remove("error-message");
         output.textContent = "";
         try {
+          // Let the browser draw the status before the heavy work starts.
+          await new Promise((resolve) => setTimeout(resolve, 50));
           const image = await RawImage.fromURL(imageUrl);
           const instructedPrompt =
             `Use only the image as evidence. Answer the user's request clearly and briefly. ` +
@@ -490,17 +503,18 @@
             add_generation_prompt: true
           });
           const inputs = await processor(text, image, {
-            do_image_splitting: true
+            do_image_splitting: document.querySelector("#detailInput").checked
           });
           const streamer = new TextStreamer(processor.tokenizer, {
             skip_prompt: true,
+            skip_special_tokens: true,
             callback_function: (text) => {
               output.textContent += text;
             }
           });
           await model.generate({
             ...inputs,
-            max_new_tokens: 512,
+            max_new_tokens: juice ? 256 : 128,
             repetition_penalty: 1.15,
             no_repeat_ngram_size: 3,
             streamer
@@ -557,6 +571,17 @@
           });
         });
       }
+
+      const modeSelect = document.querySelector("#modeSelect");
+      modeSelect.value = juice ? "juice" : "fast";
+      modeSelect.addEventListener("change", () => {
+        try {
+          localStorage.setItem("thothMode", modeSelect.value);
+          location.reload();
+        } catch {
+          generationStatus.textContent = "This browser blocked saving the mode";
+        }
+      });
 
       updateButtons();
       initializeModel().catch((error) => {
