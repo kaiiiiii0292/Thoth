@@ -91,6 +91,25 @@
       #login .ask-button { margin-top: 8px; }
       #login .clear-button { min-height: 48px; }
       #logoutButton { min-height: 36px; }
+      .header-actions { display: flex; gap: 8px; }
+      #adminButton { min-height: 36px; }
+      #adminButton[hidden], #adminPanel[hidden] { display: none; }
+      #adminPanel { margin-top: 14px; }
+      #userList { margin: 0; padding: 0; list-style: none; }
+      #userList li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 14px; }
+      #userList span { min-width: 0; overflow-wrap: anywhere; }
+      #userList button { min-height: 40px; flex: none; }
+      .tabs { display: flex; gap: 8px; margin-bottom: 14px; }
+      .tabs button { flex: 1; min-height: 44px; border: 1px solid var(--line); border-radius: 99px; background: none; color: var(--ink); font-weight: 700; }
+      .tabs button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+      .workspace[hidden], #chatPanel[hidden] { display: none; }
+      #chatLog { display: flex; flex-direction: column; gap: 8px; height: 50vh; min-height: 240px; overflow-y: auto; padding: 4px 0; }
+      .bubble { max-width: 85%; padding: 10px 13px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
+      .bubble.user { align-self: flex-end; background: var(--ink); color: var(--paper); }
+      .bubble.assistant { align-self: flex-start; background: var(--paper); border: 1px solid var(--line); }
+      #chatForm { display: flex; gap: 8px; margin-top: 10px; }
+      #chatInput { flex: 1; min-width: 0; min-height: 50px; padding: 0 14px; border: 1px solid #aaa598; border-radius: 99px; background: #fff; color: var(--ink); font-size: 16px; }
+      #chatForm .ask-button { flex: none; padding: 0 20px; }
     </style>
   </head>
   <body>
@@ -117,8 +136,19 @@
             <div class="brand-subtitle">Private, on-device vision</div>
           </div>
         </div>
-        <button id="logoutButton" class="clear-button" type="button">Log out</button>
+        <div class="header-actions">
+          <button id="adminButton" class="clear-button" type="button" hidden>Admin</button>
+          <button id="logoutButton" class="clear-button" type="button">Log out</button>
+        </div>
       </header>
+
+      <section id="adminPanel" class="panel" aria-label="Admin panel" hidden>
+        <div class="panel-heading">
+          <span class="panel-title">Accounts</span>
+          <span id="adminMessage" class="panel-hint" role="status"></span>
+        </div>
+        <ul id="userList"></ul>
+      </section>
 
       <section class="intro" aria-labelledby="pageTitle">
         <h1 id="pageTitle">How to use</h1>
@@ -150,6 +180,24 @@
           <span id="fileStatus">Preparing model files</span>
           <span id="progressLabel">0%</span>
         </div>
+      </section>
+
+      <nav class="tabs" aria-label="Mode">
+        <button id="imageTab" type="button" aria-pressed="true">Image</button>
+        <button id="chatTab" type="button" aria-pressed="false">Chat</button>
+      </nav>
+
+      <section id="chatPanel" class="panel" aria-label="Chat with AI" hidden>
+        <div class="panel-heading">
+          <span class="panel-title">Chat</span>
+          <button id="newChatButton" class="clear-button" type="button">New chat</button>
+        </div>
+        <div id="chatLog" aria-live="polite"></div>
+        <form id="chatForm">
+          <input id="chatInput" type="text" placeholder="Type a message" aria-label="Message" autocomplete="off">
+          <button id="sendButton" class="ask-button" type="submit" disabled>Send</button>
+        </form>
+        <div class="output-footer"><span>Small on-device AI. It can be wrong.</span><span id="chatStatus"></span></div>
       </section>
 
       <section class="workspace" aria-label="Image question workspace">
@@ -210,22 +258,39 @@
         const root = document.documentElement;
         const form = document.querySelector("#authForm");
         const message = document.querySelector("#authMessage");
+        const adminButton = document.querySelector("#adminButton");
+        const adminPanel = document.querySelector("#adminPanel");
+        const adminMessage = document.querySelector("#adminMessage");
+        const userList = document.querySelector("#userList");
         let session = null;
         try { session = JSON.parse(localStorage.getItem(STORE)); } catch {}
 
         function save(data) {
-          session = data ? { access_token: data.access_token, refresh_token: data.refresh_token } : null;
+          session = data ? {
+            access_token: data.access_token,
+            refresh_token: data.refresh_token,
+            admin: data.user?.app_metadata?.role === "admin"
+          } : null;
           try {
             if (session) localStorage.setItem(STORE, JSON.stringify(session));
             else localStorage.removeItem(STORE);
           } catch {}
+          show();
+        }
+
+        function show() {
           root.classList.toggle("authed", Boolean(session));
+          adminButton.hidden = !session?.admin;
+          if (!session?.admin) {
+            adminPanel.hidden = true;
+            userList.replaceChildren();
+          }
         }
 
         async function call(path, body, token) {
           const headers = { apikey: KEY, "Content-Type": "application/json" };
           if (token) headers.Authorization = `Bearer ${token}`;
-          const response = await fetch(URL_BASE + path, { method: "POST", headers, body: JSON.stringify(body || {}) });
+          const response = await fetch(new URL(path, URL_BASE), { method: "POST", headers, body: JSON.stringify(body || {}) });
           const data = await response.json().catch(() => ({}));
           if (!response.ok) {
             const error = new Error(data.msg || data.error_description || data.message || "Something went wrong");
@@ -245,6 +310,55 @@
             if ([400, 401, 403].includes(error.status)) save(null);
           }
         }
+
+        const adminCall = (body) => call("../../functions/v1/admin-users", body, session.access_token);
+
+        async function loadUsers() {
+          adminMessage.textContent = "Loading…";
+          try {
+            await check(); // The access token expires after an hour, so get a fresh one.
+            if (!session?.admin) return;
+            const { users } = await adminCall({ action: "list" });
+            userList.replaceChildren(...users.map(row));
+            adminMessage.textContent = `${users.length} account${users.length === 1 ? "" : "s"}`;
+          } catch (error) {
+            adminMessage.textContent = error instanceof TypeError ? "No connection" : error.message;
+          }
+        }
+
+        function row(user) {
+          const item = document.createElement("li");
+          const label = document.createElement("span");
+          // textContent keeps an email address from being read as HTML.
+          label.textContent = user.email + (user.admin ? " (admin)" : user.banned ? " (banned)" : "");
+          item.append(label);
+          if (user.admin) return item;
+          const button = document.createElement("button");
+          button.type = "button";
+          button.className = "clear-button";
+          button.textContent = user.banned ? "Unban" : "Ban";
+          button.addEventListener("click", async () => {
+            const action = user.banned ? "unban" : "ban";
+            if (!confirm(`${user.banned ? "Unban" : "Ban"} ${user.email}?`)) return;
+            button.disabled = true;
+            try {
+              await check();
+              if (!session?.admin) return;
+              await adminCall({ action, userId: user.id });
+              await loadUsers();
+            } catch (error) {
+              adminMessage.textContent = error instanceof TypeError ? "No connection" : error.message;
+              button.disabled = false;
+            }
+          });
+          item.append(button);
+          return item;
+        }
+
+        adminButton.addEventListener("click", () => {
+          adminPanel.hidden = !adminPanel.hidden;
+          if (!adminPanel.hidden) loadUsers();
+        });
 
         form.addEventListener("submit", async (event) => {
           event.preventDefault();
@@ -277,8 +391,11 @@
           if (token) call("logout", null, token).catch(() => {});
         });
 
-        root.classList.toggle("authed", Boolean(session));
+        show();
         window.addEventListener("online", check);
+        // Recheck while the app is open, so a ban takes effect without a reload.
+        document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+        setInterval(check, 5 * 60 * 1000);
         check();
       })();
     </script>
@@ -312,6 +429,13 @@
       const output = document.querySelector("#output");
       const generationStatus = document.querySelector("#generationStatus");
       const backendLabel = document.querySelector("#backendLabel");
+
+      const chatLog = document.querySelector("#chatLog");
+      const chatInput = document.querySelector("#chatInput");
+      const sendButton = document.querySelector("#sendButton");
+      const newChatButton = document.querySelector("#newChatButton");
+      const chatStatus = document.querySelector("#chatStatus");
+      let chatHistory = [];
 
       let processor;
       let model;
@@ -393,6 +517,8 @@
 
       function updateButtons() {
         askButton.disabled = !model || !imageFile || isGenerating;
+        sendButton.disabled = !model || isGenerating;
+        newChatButton.disabled = isGenerating;
         clearButton.disabled = isGenerating || (!imageFile && Boolean(output.querySelector(".output-placeholder")));
       }
 
@@ -501,6 +627,75 @@
           updateButtons();
         }
       }
+
+      function addBubble(role, text) {
+        const bubble = document.createElement("div");
+        bubble.className = `bubble ${role}`;
+        bubble.textContent = text;
+        chatLog.append(bubble);
+        chatLog.scrollTop = chatLog.scrollHeight;
+        return bubble;
+      }
+
+      function newChat() {
+        chatHistory = [];
+        chatLog.replaceChildren();
+        chatStatus.textContent = "";
+      }
+
+      async function sendChat(event) {
+        event.preventDefault();
+        const text = chatInput.value.trim();
+        if (!text || !model || isGenerating) return;
+        isGenerating = true;
+        updateButtons();
+        chatInput.value = "";
+        addBubble("user", text);
+        const bubble = addBubble("assistant", "");
+        chatStatus.textContent = "Thinking…";
+        const message = (role, content) => ({ role, content: [{ type: "text", text: content }] });
+        // Only the last few messages are sent, to keep replies quick on phones.
+        const messages = [...chatHistory.slice(-6), message("user", text)];
+        try {
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
+          const inputs = processor.tokenizer(prompt, { add_special_tokens: false });
+          const streamer = new TextStreamer(processor.tokenizer, {
+            skip_prompt: true,
+            skip_special_tokens: true,
+            callback_function: (part) => {
+              bubble.textContent += part;
+              chatLog.scrollTop = chatLog.scrollHeight;
+            }
+          });
+          await model.generate({ ...inputs, max_new_tokens: juice ? 256 : 128, repetition_penalty: 1.15, no_repeat_ngram_size: 3, streamer });
+          const reply = bubble.textContent.trim();
+          if (reply) chatHistory = [...messages, message("assistant", reply)];
+          else bubble.textContent = "I couldn't answer that. Try asking another way.";
+          chatStatus.textContent = "";
+        } catch (error) {
+          console.error("Chat failed.", error);
+          bubble.textContent = `Chat failed: ${error instanceof Error ? error.message : error}`;
+          chatStatus.textContent = "";
+        } finally {
+          isGenerating = false;
+          updateButtons();
+        }
+      }
+
+      function showTab(chat) {
+        document.querySelector("#chatPanel").hidden = !chat;
+        document.querySelector(".workspace").hidden = chat;
+        document.querySelector("#chatTab").setAttribute("aria-pressed", String(chat));
+        document.querySelector("#imageTab").setAttribute("aria-pressed", String(!chat));
+      }
+
+      document.querySelector("#imageTab").addEventListener("click", () => showTab(false));
+      document.querySelector("#chatTab").addEventListener("click", () => showTab(true));
+      document.querySelector("#chatForm").addEventListener("submit", sendChat);
+      newChatButton.addEventListener("click", newChat);
+      // Don't leave one person's chat on screen for the next login.
+      document.querySelector("#logoutButton").addEventListener("click", newChat);
 
       document.querySelector("#browseButton").addEventListener("click", () => imageInput.click());
       imageInput.addEventListener("change", (event) => setImage(event.target.files[0]));
