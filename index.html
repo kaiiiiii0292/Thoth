@@ -656,9 +656,14 @@
         const message = (role, content) => ({ role, content: [{ type: "text", text: content }] });
         // Only the last few messages are sent, to keep replies quick on phones.
         const messages = [...chatHistory.slice(-6), message("user", text)];
+        // A short example shows the small model how to chat. It isn't shown on screen.
+        const example = [
+          message("user", "Hello"),
+          message("assistant", "Hi! How can I help you today?")
+        ];
         try {
           await new Promise((resolve) => setTimeout(resolve, 50));
-          const prompt = processor.apply_chat_template(messages, { add_generation_prompt: true });
+          const prompt = processor.apply_chat_template([...example, ...messages], { add_generation_prompt: true });
           const inputs = processor.tokenizer(prompt, { add_special_tokens: false });
           const streamer = new TextStreamer(processor.tokenizer, {
             skip_prompt: true,
