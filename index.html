@@ -402,7 +402,9 @@
 
     <script type="module">
       import {
+        AutoModelForCausalLM,
         AutoModelForVision2Seq,
+        AutoTokenizer,
         AutoProcessor,
         RawImage,
         TextStreamer
@@ -436,6 +438,39 @@
       const newChatButton = document.querySelector("#newChatButton");
       const chatStatus = document.querySelector("#chatStatus");
       let chatHistory = [];
+      // Chat has its own text model, downloaded the first time the Chat tab is opened.
+      const CHAT_MODEL_ID = "HuggingFaceTB/SmolLM2-360M-Instruct";
+      let chatModel;
+      let chatTokenizer;
+      let chatLoading = false;
+
+      async function loadChatModel() {
+        if (chatModel || chatLoading) return;
+        chatLoading = true;
+        chatStatus.textContent = "Loading chat AI…";
+        const progress_callback = (info) => {
+          if (info.status === "progress" && info.file?.endsWith(".onnx")) {
+            chatStatus.textContent = `Downloading chat AI ${Math.round(info.progress)}%`;
+          }
+        };
+        const load = (device) => AutoModelForCausalLM.from_pretrained(CHAT_MODEL_ID, { dtype: "q4", device, progress_callback });
+        try {
+          chatTokenizer = await AutoTokenizer.from_pretrained(CHAT_MODEL_ID);
+          try {
+            chatModel = await load(preferredDevice);
+          } catch (error) {
+            if (preferredDevice !== "webgpu") throw error;
+            chatModel = await load("wasm");
+          }
+          chatStatus.textContent = "Chat ready";
+        } catch (error) {
+          console.error("Chat model failed to load.", error);
+          chatStatus.textContent = "Couldn't load. Go online and tap Chat again.";
+        } finally {
+          chatLoading = false;
+          updateButtons();
+        }
+      }
 
       let processor;
       let model;
@@ -517,7 +552,7 @@
 
       function updateButtons() {
         askButton.disabled = !model || !imageFile || isGenerating;
-        sendButton.disabled = !model || isGenerating;
+        sendButton.disabled = !chatModel || isGenerating;
         newChatButton.disabled = isGenerating;
         clearButton.disabled = isGenerating || (!imageFile && Boolean(output.querySelector(".output-placeholder")));
       }
@@ -646,26 +681,21 @@
       async function sendChat(event) {
         event.preventDefault();
         const text = chatInput.value.trim();
-        if (!text || !model || isGenerating) return;
+        if (!text || !chatModel || isGenerating) return;
         isGenerating = true;
         updateButtons();
         chatInput.value = "";
         addBubble("user", text);
         const bubble = addBubble("assistant", "");
         chatStatus.textContent = "Thinking…";
-        const message = (role, content) => ({ role, content: [{ type: "text", text: content }] });
+        const message = (role, content) => ({ role, content });
         // Only the last few messages are sent, to keep replies quick on phones.
         const messages = [...chatHistory.slice(-6), message("user", text)];
-        // A short example shows the small model how to chat. It isn't shown on screen.
-        const example = [
-          message("user", "Hello"),
-          message("assistant", "Hi! How can I help you today?")
-        ];
+        const system = message("system", "You are Thoth, a friendly helper. Reply briefly and simply.");
         try {
           await new Promise((resolve) => setTimeout(resolve, 50));
-          const prompt = processor.apply_chat_template([...example, ...messages], { add_generation_prompt: true });
-          const inputs = processor.tokenizer(prompt, { add_special_tokens: false });
-          const streamer = new TextStreamer(processor.tokenizer, {
+          const inputs = chatTokenizer.apply_chat_template([system, ...messages], { add_generation_prompt: true, return_dict: true });
+          const streamer = new TextStreamer(chatTokenizer, {
             skip_prompt: true,
             skip_special_tokens: true,
             callback_function: (part) => {
@@ -673,7 +703,7 @@
               chatLog.scrollTop = chatLog.scrollHeight;
             }
           });
-          await model.generate({ ...inputs, max_new_tokens: juice ? 256 : 128, repetition_penalty: 1.15, no_repeat_ngram_size: 3, streamer });
+          await chatModel.generate({ ...inputs, max_new_tokens: 200, repetition_penalty: 1.15, streamer });
           const reply = bubble.textContent.trim();
           if (reply) chatHistory = [...messages, message("assistant", reply)];
           else bubble.textContent = "I couldn't answer that. Try asking another way.";
@@ -696,7 +726,10 @@
       }
 
       document.querySelector("#imageTab").addEventListener("click", () => showTab(false));
-      document.querySelector("#chatTab").addEventListener("click", () => showTab(true));
+      document.querySelector("#chatTab").addEventListener("click", () => {
+        showTab(true);
+        loadChatModel();
+      });
       document.querySelector("#chatForm").addEventListener("submit", sendChat);
       newChatButton.addEventListener("click", newChat);
       // Don't leave one person's chat on screen for the next login.
