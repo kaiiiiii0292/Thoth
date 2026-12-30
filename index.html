@@ -110,6 +110,7 @@
       #chatForm { display: flex; gap: 8px; margin-top: 10px; }
       #chatInput { flex: 1; min-width: 0; min-height: 50px; padding: 0 14px; border: 1px solid #aaa598; border-radius: 99px; background: #fff; color: var(--ink); font-size: 16px; }
       #chatForm .ask-button { flex: none; padding: 0 20px; }
+      .model-card[hidden], .intro[hidden] { display: none; }
     </style>
   </head>
   <body>
@@ -718,17 +719,34 @@
         }
       }
 
-      function showTab(chat) {
-        document.querySelector("#chatPanel").hidden = !chat;
-        document.querySelector(".workspace").hidden = chat;
-        document.querySelector("#chatTab").setAttribute("aria-pressed", String(chat));
-        document.querySelector("#imageTab").setAttribute("aria-pressed", String(!chat));
+      // Only one AI is kept in memory. Switching tabs reloads the page to free the other one.
+      let chatMode = false;
+      try {
+        chatMode = sessionStorage.getItem("thothTab") === "chat";
+        // Read once, so a crash or manual reload returns to the Image tab.
+        sessionStorage.removeItem("thothTab");
+      } catch {}
+
+      function switchTab(chat) {
+        if (chat === chatMode || isGenerating) return;
+        try {
+          if (chat) sessionStorage.setItem("thothTab", "chat");
+          location.reload();
+        } catch {
+          chatStatus.textContent = "This browser blocked switching tabs";
+        }
       }
 
-      document.querySelector("#imageTab").addEventListener("click", () => showTab(false));
+      document.querySelector("#chatPanel").hidden = !chatMode;
+      document.querySelector(".workspace").hidden = chatMode;
+      document.querySelector(".model-card").hidden = chatMode;
+      document.querySelector(".intro").hidden = chatMode;
+      document.querySelector("#chatTab").setAttribute("aria-pressed", String(chatMode));
+      document.querySelector("#imageTab").setAttribute("aria-pressed", String(!chatMode));
+      document.querySelector("#imageTab").addEventListener("click", () => switchTab(false));
       document.querySelector("#chatTab").addEventListener("click", () => {
-        showTab(true);
-        loadChatModel();
+        if (!chatMode) switchTab(true);
+        else loadChatModel(); // Retry if the download failed.
       });
       document.querySelector("#chatForm").addEventListener("submit", sendChat);
       newChatButton.addEventListener("click", newChat);
@@ -779,7 +797,8 @@
       });
 
       updateButtons();
-      initializeModel().catch((error) => {
+      if (chatMode) loadChatModel();
+      else initializeModel().catch((error) => {
         console.error("Model initialization failed.", error);
         setModelStatus("Model could not be loaded", "error");
         fileStatus.textContent = error instanceof Error ? error.message : "Check your connection and reload";
